@@ -5,7 +5,7 @@ label{display:block;font-size:13px;margin:12px 0 4px}label.c{display:flex;gap:8p
 select,input[type=number],input[type=search]{width:100%;font-size:16px;padding:12px;border-radius:10px;border:1px solid #8886;background:var(--card);color:var(--fg)}
 button,a.b{display:block;width:100%;margin-top:12px;padding:14px;border:1px solid #8886;border-radius:12px;background:var(--card);color:var(--fg);font-size:16px;font-weight:700;text-align:center;text-decoration:none}
 #go{background:var(--ac);color:#fff;border:0;font-size:18px}button:disabled{opacity:.5}
-#msg{text-align:center;font-size:24px;font-weight:800;margin:16px 0}
+#msg{text-align:center;font-size:18px;font-weight:800;margin:16px 0}
 #reel{position:relative;aspect-ratio:9/14;border-radius:18px;overflow:hidden;color:#fff;display:none;background:#123}
 #reel div.bg{position:absolute;inset:0;background-size:cover;background-position:center;animation:pan 5s linear both}@keyframes pan{from{transform:scale(1)}to{transform:scale(1.18) translateX(-3%)}}
 #tx{position:absolute;left:0;right:0;bottom:0;padding:60px 20px 28px;background:linear-gradient(transparent,#000c);font-size:24px;font-weight:800;line-height:1.5;white-space:pre-line}
@@ -46,7 +46,7 @@ function clean(list){return list.map(t=>({name:short(t.city||''),pref:t.pref,lat
 function km(a,b,c,d){const r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 12742*Math.asin(Math.sqrt(x))}
 function est(t,o,days){const s=km(o.lat,o.lng,t.lat,t.lng),dom=t.cc=='JP'&&o.cc=='JP';let one,h,air,isl=false,extra=0,stay,food;
 if(dom){isl=ISLAND.test(t.name);air=(t.pref=='沖縄県')!=(o.pref=='沖縄県')||s>600;one=air?16000+s*6:s*1.25*(s<80?22:28);h=(air?4+s/700:0.5+s*1.25/(s<150?50:90))+(isl?3:0);if(isl)extra=10000;stay=9000;food=4000}
-else{const near=t.cc==o.cc&&s<600;air=!near;one=near?s*30:15000+s*(s>5000?11:15);h=near?0.5+s/60:8+s/750;extra=near?0:15000;stay=12000;food=6000}
+else{const near=t.cc==o.cc&&s<600;air=!near;one=near?s*30:15000+s*(s>5000?11:15);h=near?0.5+s/60:4+s/750;extra=near?0:15000;stay=12000;food=6000}
 return{...t,s,h,air,isl,dom,cost:Math.round((one*2+extra+(days-1)*stay+days*food)/1000)*1000}}
 let ac;
 function tone(f,at,len,v=0.08){if(!ac||!$('vo').checked)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+at;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(0.001,t+len);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+len)}
@@ -111,8 +111,8 @@ $('go').onclick=async()=>{const from=origins[$('o').value],y=+$('y').value,d=+$(
 stop();try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
 $('go').disabled=true;$('reel').style.display=$('after').style.display='none';$('msg').textContent='町のデータを読み込んでいます…';
 let pool=[];try{if(sc!='ov')pool=await loadJP();if(sc!='jp')pool=pool.concat(await loadWorld())}catch(e){$('msg').textContent='データを読み込めませんでした。通信状況を確認してください';$('go').disabled=false;return}
-const c=[];for(const t of pool){const e=est(t,from,d);if(e.s>15&&e.h<=MAX[d]&&e.cost<=y&&e.cost>=y*0.8&&($('isl').checked||!e.isl))c.push(e)}
-if(!c.length){$('msg').textContent='予算の80〜100%に収まる町がありません。予算か日数を変えてください';$('go').disabled=false;return}
+const c=[];let lo=Infinity,hi=0;for(const t of pool){const e=est(t,from,d);if(e.s>15&&e.h<=MAX[d]&&($('isl').checked||!e.isl)){lo=Math.min(lo,e.cost);hi=Math.max(hi,e.cost);if(e.cost<=y&&e.cost>=y*0.8)c.push(e)}}
+if(!c.length){$('msg').textContent=hi?`予算の80〜100%に合う町がありません。この条件で行ける町の概算は${lo.toLocaleString()}〜${hi.toLocaleString()}円です。`+(y>hi?'予算を下げるか、日数を増やしてください':'予算か日数を変えてください'):'この日数で行ける町がありません。日数を増やしてください';$('go').disabled=false;return}
 cur=c[Math.random()*c.length|0];if(!cur.region)cur.region=country(cur.cc);$('msg').textContent='';
 const job=wiki(cur).catch(()=>null),popJob=job.then(population);
 await spin(c,cur);const w=await job,pop=await Promise.race([popJob,sleep(5000).then(()=>0)]);
