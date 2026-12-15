@@ -29,7 +29,7 @@ button,a.b{display:block;width:100%;margin-top:12px;padding:14px;border:1px soli
 <button id="go" disabled>読み込み中…</button><div id="msg" aria-live="polite"></div>
 <div id="sg"></div><div id="reel"><div class="bg"></div><div id="cr"></div><div id="tx"></div></div>
 <div id="after"><p id="info"></p><button id="rp">もう一度再生</button><a class="b" id="wk" target="_blank" rel="noopener">Wikipediaで詳しく</a><a class="b" id="yt" target="_blank" rel="noopener">YouTubeで映像を探す</a><a class="b" id="az" href="https://www.anzen.mofa.go.jp/" target="_blank" rel="noopener">外務省の海外安全情報を確認</a><a class="b" id="mp" target="_blank" rel="noopener">地図で見る</a></div>
-<p class="n">交通費・時間は直線距離からの概算です。営業状況や立入規制は出発前に確認してください。<br>海外の費用は特に大まかです。危険地域の除外は簡易的なので、必ず外務省の情報を確認してください。<br>版4／町データ: code4fukui/localgovjp (CC0)・GeoNames/cities.json (CC BY)・Open-Meteo／文章・写真: Wikipedia・Wikimedia Commons (各ライセンス)</p></main><script>
+<p class="n">交通費・時間は空港の位置と距離からの概算です。直行便の有無や時刻は確認していません。営業状況や立入規制は出発前に確認してください。<br>海外の費用は特に大まかです。危険地域の除外は簡易的なので、必ず外務省の情報を確認してください。<br>版6／空港: OurAirports／町データ: code4fukui/localgovjp (CC0)・GeoNames/cities.json (CC BY)・Open-Meteo／文章・写真: Wikipedia・Wikimedia Commons (各ライセンス)</p></main><script>
 const DATA='https://code4fukui.github.io/localgovjp/localgovjp.json';
 const WORLD='https://cdn.jsdelivr.net/npm/cities.json@1.1.50/cities.json';
 const RISK=new Set('AF IQ SY YE LY SO SS SD UA RU BY KP IR ML NE BF CF CD HT MM LB IL PS TD'.split(' '));
@@ -44,10 +44,22 @@ let towns=[],cur,slides=[],timer;
 const short=c=>/[町村]$/.test(c)?c.replace(/^.+郡/,''):c;
 function clean(list){return list.map(t=>({name:short(t.city||''),pref:t.pref,lat:+t.lat,lng:+t.lng})).filter(t=>/[市町村区]$/.test(t.name)&&t.lat&&t.lng&&!/^(色丹村|留夜別村|留別村|紗那村|蘂取村)$/.test(t.name)&&!(t.name=='泊村'&&t.lng>144))}
 function km(a,b,c,d){const r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 12742*Math.asin(Math.sqrt(x))}
-function est(t,o,days){const s=km(o.lat,o.lng,t.lat,t.lng),dom=t.cc=='JP'&&o.cc=='JP';let one,h,air,isl=false,extra=0,stay,food;
-if(dom){isl=ISLAND.test(t.name);air=(t.pref=='沖縄県')!=(o.pref=='沖縄県')||s>600;one=air?16000+s*6:s*1.25*(s<80?22:28);h=(air?4+s/700:0.5+s*1.25/(s<150?50:90))+(isl?3:0);if(isl)extra=10000;stay=9000;food=4000}
-else{const near=t.cc==o.cc&&s<600;air=!near;one=near?s*30:15000+s*(s>5000?11:15);h=near?0.5+s/60:4+s/750;extra=near?0:15000;stay=12000;food=6000}
-return{...t,s,h,air,isl,dom,cost:Math.round((one*2+extra+(days-1)*stay+days*food)/1000)*1000}}
+const AIR='https://davidmegginson.github.io/ourairports-data/airports.csv';
+const CELL=3,key=(a,b)=>Math.floor(a/CELL)+','+((Math.floor((b+180)/CELL)+120)%120);
+let grid=null,airLoad;
+function parseCSV(text){return text.split('\n').map(l=>{const o=[];let c='',q=false;for(let i=0;i<l.length;i++){const ch=l[i];if(q){if(ch=='"'){if(l[i+1]=='"'){c+='"';i++}else q=false}else c+=ch}else if(ch=='"')q=true;else if(ch==','){o.push(c);c=''}else c+=ch}o.push(c);return o})}
+function buildGrid(text){const rows=parseCSV(text),h=rows[0],I=n=>h.indexOf(n),iT=I('type'),iA=I('latitude_deg'),iB=I('longitude_deg'),iC=I('iso_country'),iS=I('scheduled_service'),iI=I('iata_code');const g=new Map();let n=0;
+for(const r of rows){if(r[iS]!='yes'||!r[iI]||!/^(large|medium)_airport$/.test(r[iT]))continue;const a={id:r[iI],lat:+r[iA],lng:+r[iB],cc:r[iC],big:r[iT]=='large_airport'},k=key(a.lat,a.lng);if(!g.has(k))g.set(k,[]);g.get(k).push(a);n++}
+if(!n)throw 0;return g}
+const loadAir=()=>airLoad||(airLoad=fetch(AIR).then(r=>r.text()).then(x=>{grid=buildGrid(x)}).catch(e=>{airLoad=null;throw e}));
+function near(lat,lng,max){const out=[];for(let i=-1;i<=1;i++)for(let j=-2;j<=2;j++)for(const a of grid.get(key(lat+i*CELL,lng+j*CELL))||[]){const d=km(lat,lng,a.lat,a.lng);if(d<=max)out.push([a,d])}return out.sort((x,y)=>x[1]-y[1])}
+function router(o){let from=near(o.lat,o.lng,200);if(!from.length)from=near(o.lat,o.lng,500).slice(0,2);from=from.slice(0,6);const memo=new Map();
+return b=>{if(memo.has(b))return memo.get(b);let best=null;for(const [a,g] of from){const d=km(a.lat,a.lng,b.lat,b.lng);if(d<150)continue;const intl=a.cc!=b.cc;
+const via=d>12000||(!a.big&&!b.big&&(intl||d>1000))||(intl&&d>2500&&!(a.big&&b.big));
+const h=0.3+g*1.3/45+(intl?2:1.25)+d/750+0.5+(intl?1:0.5)+(via?3:0);
+const cost=g*30+(intl?12000+d*(d>5000?11:15):9000+d*12)+(via?10000:0);
+if(!best||h<best.h)best={h,cost,label:`${a.id}→${b.id}(${via?'乗り継ぎ':'直行'}想定)`}}memo.set(b,best);return best}}
+const REACH={1:50,2:100,3:150,4:200,6:300,10:300};
 let ac;
 function tone(f,at,len,v=0.08){if(!ac||!$('vo').checked)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+at;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(0.001,t+len);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+len)}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -67,17 +79,26 @@ function celebrate(pop){const [,tier,title,n]=pop?TIER.find(t=>pop>=t[0]):[0,2,'
 $('ov').className='on win t'+tier;$('hd').textContent=title;$('pp').textContent=pop?`人口 約${pop.toLocaleString()}人`:'人口データなし';
 [523,659,784,1047,784,1047,1319,1568].slice(0,tier+2).forEach((f,i)=>tone(f,i*.13,.45,.12));confetti(n,tier>3?3:1.5);$('see').style.visibility='visible'}
 function preload(list){return Promise.race([Promise.all(list.slice(0,7).map(p=>new Promise(r=>{const i=new Image();i.onload=i.onerror=r;i.src=p.url}))),sleep(6000)])}
+const MAX={1:4,2:10,3:14,4:20,6:28,10:44};
+const limit=(e,days)=>days==1&&!e.dom?8.5:MAX[days];
+function est(t,o,days,route){const s=km(o.lat,o.lng,t.lat,t.lng),dom=t.cc=='JP'&&o.cc=='JP',isl=t.cc=='JP'&&ISLAND.test(t.name);
+if(!t.ap)t.ap=near(t.lat,t.lng,300).slice(0,4);
+const sea=isl&&(!t.ap.length||t.ap[0][1]>30);let best=null;
+const land=!isl&&t.cc==o.cc&&s<(dom?900:600)&&!(dom&&(t.pref=='沖縄県')!=(o.pref=='沖縄県'));
+if(land)best={h:0.5+s*1.2/(s<80?35:s<150?50:s<300?80:130),cost:s*(s<80?28:32),via:'鉄道・車'};
+for(const [a,g] of t.ap){if(g>REACH[days])break;const r=route(a);if(!r)continue;const h=r.h+0.3+g*1.3/45+(sea?3:0),cost=r.cost+g*30+(sea?8000:0);if(!best||h<best.h)best={h,cost,via:'✈ '+r.label}}
+if(!best)return null;
+const stay=t.cc=='JP'?9000:12000,food=t.cc=='JP'?4000:6000;
+return{...t,s,dom,isl,h:best.h,via:best.via,cost:Math.round((best.cost*2+(dom?0:5000)+(days-1)*stay+days*food)/1000)*1000}}
+function scan(pool,from,d,y,isl){const route=router(from),c=[],all=[];let lo=Infinity,hi=0,under=0;for(const t of pool){const e=est(t,from,d,route);if(e&&e.s>15&&e.h<=limit(e,d)&&(isl||!e.isl)){all.push(e);lo=Math.min(lo,e.cost);hi=Math.max(hi,e.cost);if(e.cost<=y){under=Math.max(under,e.cost);if(e.cost>=y*0.8)c.push(e)}}}return{c,all,lo,hi,under}}
 let lux=false;
-function scan(pool,from,d,y,isl){const c=[],all=[];let lo=Infinity,hi=0,under=0;for(const t of pool){const e=est(t,from,d);if(e.s>15&&e.h<=MAX[d]&&(isl||!e.isl)){all.push(e);lo=Math.min(lo,e.cost);hi=Math.max(hi,e.cost);if(e.cost<=y){under=Math.max(under,e.cost);if(e.cost>=y*0.8)c.push(e)}}}return{c,all,lo,hi,under}}
 async function advise(pool,from,d,y,sc,isl,r){const box=$('sg');box.replaceChildren();
 const add=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=()=>{fn();$('go').click()};box.append(b)};
-const yen=n=>n.toLocaleString()+'円';
-if(r.hi){const ny=Math.ceil((y>r.hi?r.hi:r.under||r.lo)/10000)*10000;if(ny!=y&&scan(pool,from,d,ny,isl).c.length)add(`予算を${yen(ny)}にする`,()=>$('y').value=ny)}
+if(r.hi){const ny=Math.ceil((y>r.hi?r.hi:r.under||r.lo)/10000)*10000;if(ny!=y&&scan(pool,from,d,ny,isl).c.length)add(`予算を${ny.toLocaleString()}円にする`,()=>$('y').value=ny)}
 for(const o of $('d').options){if(o.value!=d){const n=scan(pool,from,+o.value,y,isl).c.length;if(n)add(`日数を「${o.text}」にする(候補${n.toLocaleString()}件)`,()=>$('d').value=o.value)}}
 if(sc!='all'){try{const wide=(await loadJP()).concat(await loadWorld()),n=scan(wide,from,d,y,isl).c.length;if(n)add(`範囲を「世界全部」にする(候補${n.toLocaleString()}件)`,()=>$('sc').value='all')}catch(e){}}
 if(!isl&&scan(pool,from,d,y,true).c.length)add('「離島も含める」をオンにする',()=>$('isl').checked=true);
 if(r.hi&&y>r.hi)add('日数も予算もそのまま:贅沢プランで抽選(余りは上級の席・宿に)',()=>lux=true)}
-const MAX={1:3,2:5.5,3:9,4:14,6:22,10:40};
 async function api(host,params){return(await fetch(`https://${host}/w/api.php?`+new URLSearchParams({action:'query',format:'json',origin:'*',...params}))).json()}
 const pagesOf=r=>Object.values((r.query||{}).pages||{});
 function toPhotos(r){return pagesOf(r).filter(p=>p.imageinfo&&p.imageinfo[0].mime=='image/jpeg'&&p.imageinfo[0].width>=600&&!/旗|章|地図|位置|庁舎|役場|市役所|駅|map|flag|emblem|symbol|station|hall|coat of arms/i.test(p.title)).map(p=>{const i=p.imageinfo[0],m=i.extmetadata||{},strip=v=>new DOMParser().parseFromString(v?v.value:'','text/html').body.textContent.trim();
@@ -121,6 +142,7 @@ $('go').onclick=async()=>{const from=origins[$('o').value],y=+$('y').value,d=+$(
 stop();try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
 $('go').disabled=true;$('reel').style.display=$('after').style.display='none';$('msg').textContent='町のデータを読み込んでいます…';
 let pool=[];try{if(sc!='ov')pool=await loadJP();if(sc!='jp')pool=pool.concat(await loadWorld())}catch(e){$('msg').textContent='データを読み込めませんでした。通信状況を確認してください';$('go').disabled=false;return}
+try{await loadAir()}catch(e){$('msg').textContent='空港データを読み込めませんでした。通信状況を確認してください';$('go').disabled=false;return}
 const isl=$('isl').checked,r=scan(pool,from,d,y,isl);const luxury=lux;lux=false;$('sg').replaceChildren();
 const c=luxury?r.all.filter(e=>e.cost>=r.hi*0.8&&e.cost<=y):r.c;
 if(!c.length){const why=!r.hi?'この日数では移動時間が足りず、行ける町がありません。':y<r.lo?`予算が足りません。一番安い町でも約${r.lo.toLocaleString()}円です。`:y>r.hi?`予算が余ります。この日数で移動できる範囲は、高くても約${r.hi.toLocaleString()}円です。`:'予算の80〜100%にちょうど合う町がありません。';
@@ -130,7 +152,7 @@ const job=wiki(cur).catch(()=>null),popJob=job.then(population);
 await spin(c,cur);const w=await job,pop=await Promise.race([popJob,sleep(5000).then(()=>0)]);
 const ready=preload(w?w.photos:[]);celebrate(pop);
 $('go').disabled=false;$('msg').textContent=`🎯 ${cur.region} ${cur.name}`;
-$('info').textContent=(luxury?`贅沢プラン(予算${y.toLocaleString()}円。余りは上級の席・宿へ)／基本の`:'')+`概算 ${cur.cost.toLocaleString()}円／片道 約${Math.round(cur.h*2)/2}時間(${cur.air?'飛行機など':'鉄道・車'})／候補${c.length.toLocaleString()}件から抽選`+(w&&w.title?'':'／この町の紹介文は見つかりませんでした');
+$('info').textContent=(d==1&&!cur.dom?'弾丸日帰り(早朝・深夜便が前提。現地滞在は短め。便の時刻と入国条件を要確認)／':'')+(luxury?`贅沢プラン(予算${y.toLocaleString()}円。余りは上級の席・宿へ)／基本の`:'')+`概算 ${cur.cost.toLocaleString()}円／片道 約${Math.round(cur.h*2)/2}時間(${cur.via})／候補${c.length.toLocaleString()}件から抽選`+(w&&w.title?'':'／この町の紹介文は見つかりませんでした');
 const q=encodeURIComponent(cur.region+' '+cur.name);$('wk').href=w&&w.title?`https://${w.lang}.wikipedia.org/wiki/${encodeURIComponent(w.title)}`:'https://ja.wikipedia.org/w/index.php?search='+q;
 $('yt').href='https://www.youtube.com/results?search_query='+q;$('mp').href=`https://www.google.com/maps/search/?api=1&query=${cur.lat},${cur.lng}`;$('az').style.display=cur.cc=='JP'?'none':'block';
 slides=story(cur,w||{text:'',photos:[],lang:'ja'});
