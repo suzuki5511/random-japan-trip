@@ -27,9 +27,9 @@ button,a.b{display:block;width:100%;margin-top:12px;padding:14px;border:1px soli
 <label class="c"><input type="checkbox" id="isl">離島も含める</label>
 <label class="c"><input type="checkbox" id="vo" checked>ナレーションを読み上げる</label>
 <button id="go" disabled>読み込み中…</button><div id="msg" aria-live="polite"></div>
-<div id="reel"><div class="bg"></div><div id="cr"></div><div id="tx"></div></div>
+<div id="sg"></div><div id="reel"><div class="bg"></div><div id="cr"></div><div id="tx"></div></div>
 <div id="after"><p id="info"></p><button id="rp">もう一度再生</button><a class="b" id="wk" target="_blank" rel="noopener">Wikipediaで詳しく</a><a class="b" id="yt" target="_blank" rel="noopener">YouTubeで映像を探す</a><a class="b" id="az" href="https://www.anzen.mofa.go.jp/" target="_blank" rel="noopener">外務省の海外安全情報を確認</a><a class="b" id="mp" target="_blank" rel="noopener">地図で見る</a></div>
-<p class="n">交通費・時間は直線距離からの概算です。営業状況や立入規制は出発前に確認してください。<br>海外の費用は特に大まかです。危険地域の除外は簡易的なので、必ず外務省の情報を確認してください。<br>町データ: code4fukui/localgovjp (CC0)・GeoNames/cities.json (CC BY)・Open-Meteo／文章・写真: Wikipedia・Wikimedia Commons (各ライセンス)</p></main><script>
+<p class="n">交通費・時間は直線距離からの概算です。営業状況や立入規制は出発前に確認してください。<br>海外の費用は特に大まかです。危険地域の除外は簡易的なので、必ず外務省の情報を確認してください。<br>版4／町データ: code4fukui/localgovjp (CC0)・GeoNames/cities.json (CC BY)・Open-Meteo／文章・写真: Wikipedia・Wikimedia Commons (各ライセンス)</p></main><script>
 const DATA='https://code4fukui.github.io/localgovjp/localgovjp.json';
 const WORLD='https://cdn.jsdelivr.net/npm/cities.json@1.1.50/cities.json';
 const RISK=new Set('AF IQ SY YE LY SO SS SD UA RU BY KP IR ML NE BF CF CD HT MM LB IL PS TD'.split(' '));
@@ -67,6 +67,16 @@ function celebrate(pop){const [,tier,title,n]=pop?TIER.find(t=>pop>=t[0]):[0,2,'
 $('ov').className='on win t'+tier;$('hd').textContent=title;$('pp').textContent=pop?`人口 約${pop.toLocaleString()}人`:'人口データなし';
 [523,659,784,1047,784,1047,1319,1568].slice(0,tier+2).forEach((f,i)=>tone(f,i*.13,.45,.12));confetti(n,tier>3?3:1.5);$('see').style.visibility='visible'}
 function preload(list){return Promise.race([Promise.all(list.slice(0,7).map(p=>new Promise(r=>{const i=new Image();i.onload=i.onerror=r;i.src=p.url}))),sleep(6000)])}
+let lux=false;
+function scan(pool,from,d,y,isl){const c=[],all=[];let lo=Infinity,hi=0,under=0;for(const t of pool){const e=est(t,from,d);if(e.s>15&&e.h<=MAX[d]&&(isl||!e.isl)){all.push(e);lo=Math.min(lo,e.cost);hi=Math.max(hi,e.cost);if(e.cost<=y){under=Math.max(under,e.cost);if(e.cost>=y*0.8)c.push(e)}}}return{c,all,lo,hi,under}}
+async function advise(pool,from,d,y,sc,isl,r){const box=$('sg');box.replaceChildren();
+const add=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=()=>{fn();$('go').click()};box.append(b)};
+const yen=n=>n.toLocaleString()+'円';
+if(r.hi){const ny=Math.ceil((y>r.hi?r.hi:r.under||r.lo)/10000)*10000;if(ny!=y&&scan(pool,from,d,ny,isl).c.length)add(`予算を${yen(ny)}にする`,()=>$('y').value=ny)}
+for(const o of $('d').options){if(o.value!=d){const n=scan(pool,from,+o.value,y,isl).c.length;if(n)add(`日数を「${o.text}」にする(候補${n.toLocaleString()}件)`,()=>$('d').value=o.value)}}
+if(sc!='all'){try{const wide=(await loadJP()).concat(await loadWorld()),n=scan(wide,from,d,y,isl).c.length;if(n)add(`範囲を「世界全部」にする(候補${n.toLocaleString()}件)`,()=>$('sc').value='all')}catch(e){}}
+if(!isl&&scan(pool,from,d,y,true).c.length)add('「離島も含める」をオンにする',()=>$('isl').checked=true);
+if(r.hi&&y>r.hi)add('日数も予算もそのまま:贅沢プランで抽選(余りは上級の席・宿に)',()=>lux=true)}
 const MAX={1:3,2:5.5,3:9,4:14,6:22,10:40};
 async function api(host,params){return(await fetch(`https://${host}/w/api.php?`+new URLSearchParams({action:'query',format:'json',origin:'*',...params}))).json()}
 const pagesOf=r=>Object.values((r.query||{}).pages||{});
@@ -111,14 +121,16 @@ $('go').onclick=async()=>{const from=origins[$('o').value],y=+$('y').value,d=+$(
 stop();try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
 $('go').disabled=true;$('reel').style.display=$('after').style.display='none';$('msg').textContent='町のデータを読み込んでいます…';
 let pool=[];try{if(sc!='ov')pool=await loadJP();if(sc!='jp')pool=pool.concat(await loadWorld())}catch(e){$('msg').textContent='データを読み込めませんでした。通信状況を確認してください';$('go').disabled=false;return}
-const c=[];let lo=Infinity,hi=0;for(const t of pool){const e=est(t,from,d);if(e.s>15&&e.h<=MAX[d]&&($('isl').checked||!e.isl)){lo=Math.min(lo,e.cost);hi=Math.max(hi,e.cost);if(e.cost<=y&&e.cost>=y*0.8)c.push(e)}}
-if(!c.length){$('msg').textContent=hi?`予算の80〜100%に合う町がありません。この条件で行ける町の概算は${lo.toLocaleString()}〜${hi.toLocaleString()}円です。`+(y>hi?'予算を下げるか、日数を増やしてください':'予算か日数を変えてください'):'この日数で行ける町がありません。日数を増やしてください';$('go').disabled=false;return}
+const isl=$('isl').checked,r=scan(pool,from,d,y,isl);const luxury=lux;lux=false;$('sg').replaceChildren();
+const c=luxury?r.all.filter(e=>e.cost>=r.hi*0.8&&e.cost<=y):r.c;
+if(!c.length){const why=!r.hi?'この日数では移動時間が足りず、行ける町がありません。':y<r.lo?`予算が足りません。一番安い町でも約${r.lo.toLocaleString()}円です。`:y>r.hi?`予算が余ります。この日数で移動できる範囲は、高くても約${r.hi.toLocaleString()}円です。`:'予算の80〜100%にちょうど合う町がありません。';
+$('msg').textContent=why+'下のボタンで調整できます。';await advise(pool,from,d,y,sc,isl,r);if(!$('sg').children.length)$('msg').textContent=why+'出発地や予算を変えてください。';$('go').disabled=false;return}
 cur=c[Math.random()*c.length|0];if(!cur.region)cur.region=country(cur.cc);$('msg').textContent='';
 const job=wiki(cur).catch(()=>null),popJob=job.then(population);
 await spin(c,cur);const w=await job,pop=await Promise.race([popJob,sleep(5000).then(()=>0)]);
 const ready=preload(w?w.photos:[]);celebrate(pop);
 $('go').disabled=false;$('msg').textContent=`🎯 ${cur.region} ${cur.name}`;
-$('info').textContent=`概算 ${cur.cost.toLocaleString()}円／片道 約${Math.round(cur.h*2)/2}時間(${cur.air?'飛行機など':'鉄道・車'})／候補${c.length.toLocaleString()}件から抽選`+(w&&w.title?'':'／この町の紹介文は見つかりませんでした');
+$('info').textContent=(luxury?`贅沢プラン(予算${y.toLocaleString()}円。余りは上級の席・宿へ)／基本の`:'')+`概算 ${cur.cost.toLocaleString()}円／片道 約${Math.round(cur.h*2)/2}時間(${cur.air?'飛行機など':'鉄道・車'})／候補${c.length.toLocaleString()}件から抽選`+(w&&w.title?'':'／この町の紹介文は見つかりませんでした');
 const q=encodeURIComponent(cur.region+' '+cur.name);$('wk').href=w&&w.title?`https://${w.lang}.wikipedia.org/wiki/${encodeURIComponent(w.title)}`:'https://ja.wikipedia.org/w/index.php?search='+q;
 $('yt').href='https://www.youtube.com/results?search_query='+q;$('mp').href=`https://www.google.com/maps/search/?api=1&query=${cur.lat},${cur.lng}`;$('az').style.display=cur.cc=='JP'?'none':'block';
 slides=story(cur,w||{text:'',photos:[],lang:'ja'});
